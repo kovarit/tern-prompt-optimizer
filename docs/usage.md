@@ -18,7 +18,25 @@ if (Test-Path $omp) { & $omp --version } else { omp --version }
 
 ## 2. 安装、更新与移除
 
-首次从 GitHub 安装见[快速开始](../README.md)。若已有完整源码目录，可在含 `plugin.toml` 的根目录执行以下命令，不需要安装 npm 依赖：
+### 安装正式版
+
+在 [Releases](https://github.com/kovarit/tern-prompt-optimizer/releases) 选择版本，下载附件 `tern-prompt-optimizer-2.2.0.zip` 和同一版本的 `SHA256SUMS.txt`。不要选择 GitHub 自动生成的 `Source code` 包做此校验。将两个文件放到同一个空目录，在该目录打开 PowerShell：
+
+```powershell
+$zip = 'tern-prompt-optimizer-2.2.0.zip'
+$actual = (Get-FileHash $zip -Algorithm SHA256).Hash
+$expected = (Get-Content .\SHA256SUMS.txt -Raw).Trim()
+if ($expected -ne "$actual  $zip") { throw '校验失败，请重新下载同一版本的两个附件' }
+Expand-Archive -LiteralPath $zip -DestinationPath .\prompt-optimizer
+tern plugin install .\prompt-optimizer
+tern plugin list
+```
+
+校验用于检查下载内容是否与发布附件一致，并非数字签名。上例使用 2.2.0，其他版本按实际附件名替换 `$zip`。更新已有安装前先阅读下方的迁移与更新说明。
+
+### 安装源码目录
+
+从 GitHub 默认分支安装见[快速开始](../README.md)。若已有完整源码目录，可在含 `plugin.toml` 的根目录执行以下命令，不需要安装 npm 依赖：
 
 ```powershell
 tern plugin install .
@@ -34,7 +52,7 @@ tern plugin dir
 
 ### 更新
 
-`reload` 只重新加载本机文件，不拉取 GitHub 更新。确认已备份自定义设置后，从默认分支替换已安装副本：
+`reload` 只重新加载本机文件，不拉取 GitHub 更新。先将自定义设置备份到插件目录以外。升级到指定正式版时，在新的空目录中按上述方法校验、解压，再执行 `tern plugin install .\prompt-optimizer --force`。安装后按需恢复自定义字段并重载。若要跟踪默认分支而非使用指定正式版，执行：
 
 ```powershell
 tern plugin install github.com/kovarit/tern-prompt-optimizer --force

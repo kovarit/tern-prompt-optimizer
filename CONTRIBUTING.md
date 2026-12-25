@@ -41,7 +41,7 @@
 | 窗口或编辑器 | 在真实 Tern 中检查默认入口、卡片、取消、切窗或改稿时不覆盖、风险默认保留、恢复原文。选区模式不得修改编辑器。 |
 | 安装布局 | 从源码目录安装到全新环境，确认 `plugin list` 无问题，且不需要旧版 `.omp` 策略或扩展。 |
 
-[离线 CI](.github/workflows/ci.yml) 在 Linux 上运行核心测试、插件清单与本地桥接检查，不会登录模型、调用 `compare.ts` 或验证 Windows 界面。通过 CI 不能代替窗口实测。
+[离线 CI](https://github.com/kovarit/tern-prompt-optimizer/actions/workflows/ci.yml) 在 Linux 上运行核心测试、插件清单与本地桥接检查，不会登录模型、调用 `compare.ts` 或验证 Windows 界面。通过 CI 不能代替窗口实测。
 
 ### 可选：真实模型对照
 

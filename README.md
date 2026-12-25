@@ -2,6 +2,7 @@
 
 [![离线检查](https://github.com/kovarit/tern-prompt-optimizer/actions/workflows/ci.yml/badge.svg)](https://github.com/kovarit/tern-prompt-optimizer/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![GitHub Release](https://img.shields.io/github/v/release/kovarit/tern-prompt-optimizer)](https://github.com/kovarit/tern-prompt-optimizer/releases/latest)
 
 在 **Tern 底栏**优化尚未发送的提示词。它能结合当前对话补全「刚才那个方案」的指代，保留「只评审，不改代码」等边界，并把候选稿放回输入框。**由你检查并发送，插件不会替你按下发送键。**
 
@@ -31,7 +32,7 @@
    & "$env:USERPROFILE\.bun\bin\bun.exe" --version
    ```
 
-2. 从公开仓库安装插件，无需登录 GitHub：
+2. **正式版**：从 [Latest Release](https://github.com/kovarit/tern-prompt-optimizer/releases/latest) 下载插件 ZIP 和 `SHA256SUMS.txt`，按[安装指南](docs/usage.md)校验并安装。若希望跟踪 `main` 分支的最新提交而非固定版本，可直接运行：
 
    ```powershell
    tern plugin install github.com/kovarit/tern-prompt-optimizer
