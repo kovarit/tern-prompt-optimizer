@@ -2,9 +2,9 @@
 
 [返回首页](../README.md) · [数据如何流转](../SECURITY.md) · [开发与验证](../CONTRIBUTING.md)
 
-## 1. 先区分两种权限
+## 1. 检查安装环境与模型权限
 
-- **安装权限**：Tern 借助 Git 读取仓库，安装时不会弹出 Git 密码提示。`gh` 登录成功不一定意味着 Git 已配置好 HTTPS 凭据。可用 `git ls-remote https://github.com/kovarit/tern-prompt-optimizer.git HEAD` 验证读取权限；不要把令牌拼进 URL。
+- **下载插件**：Tern 通过 Git 从公开仓库安装，无需 GitHub 账户或访问令牌。可用 `git ls-remote https://github.com/kovarit/tern-prompt-optimizer.git HEAD` 检查连通性。若本机无法访问 GitHub，可用已下载并解压的源码目录安装。
 - **模型权限**：优化时使用 OMP 已配置的账户，而不是 GitHub 登录凭据。Tern 优先使用 `%LOCALAPPDATA%\Tern\omp\bin\omp.exe`，该文件不存在才从 `PATH` 找 `omp`。如果两者都安装了，请核对插件实际调用的那个版本及其账户。
 
 ```powershell

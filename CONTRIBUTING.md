@@ -1,6 +1,8 @@
 # 贡献指南
 
-本项目是私有的 Tern 窗口插件。提交前请先阅读[使用指南](docs/usage.md)和[隐私边界](SECURITY.md)。只提交你有权分享的内容，讨论问题时使用可公开复现的虚构材料。
+欢迎通过 [Issues](https://github.com/kovarit/tern-prompt-optimizer/issues) 反馈问题或提出建议。提交前请先阅读[使用指南](docs/usage.md)和[隐私边界](SECURITY.md)。讨论问题时请使用虚构材料，切勿公开真实工作对话。
+
+本项目采用 [MIT 许可证](LICENSE)。请确认你有权按同一许可证提交贡献。保留已有版权和许可声明；引入第三方材料时请注明来源、许可及所需声明。
 
 ## 从哪里改
 
@@ -19,7 +21,7 @@
 
 ## 本地开发
 
-1. 在干净的工作目录创建短分支，例如 `git switch -c docs/first-run`。保持仓库根目录为插件包根目录。
+1. 外部贡献者先 Fork 仓库，在自己的副本中创建短分支，例如 `git switch -c docs/first-run`。保持仓库根目录为插件包根目录。完成验证后向本仓库的 `main` 分支发起 Pull Request。
 2. 安装 Bun。核心测试不需要 npm 依赖、模型账户、Tern 或网络。在仓库根目录运行：
 
    ```powershell

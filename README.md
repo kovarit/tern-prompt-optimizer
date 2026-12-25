@@ -1,6 +1,7 @@
 # Tern Prompt Optimizer
 
 [![离线检查](https://github.com/kovarit/tern-prompt-optimizer/actions/workflows/ci.yml/badge.svg)](https://github.com/kovarit/tern-prompt-optimizer/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 在 **Tern 底栏**优化尚未发送的提示词。它能结合当前对话补全「刚才那个方案」的指代，保留「只评审，不改代码」等边界，并把候选稿放回输入框。**由你检查并发送，插件不会替你按下发送键。**
 
@@ -30,7 +31,7 @@
    & "$env:USERPROFILE\.bun\bin\bun.exe" --version
    ```
 
-2. 确认 Git 能读取此私有仓库，再安装插件：
+2. 从公开仓库安装插件，无需登录 GitHub：
 
    ```powershell
    tern plugin install github.com/kovarit/tern-prompt-optimizer
@@ -39,7 +40,7 @@
 
 3. 在 Tern 聊天输入框写一段**不含敏感信息**的草稿，例如「帮我找出这段代码偶尔超时的原因，只分析，不修改」。单击底栏 **优化提示词**，核对模型和历史条数，再检查回填结果。要完全排除历史，悬停后选 **仅草稿**。
 
-安装需要仓库读取权限，实际优化还需要模型访问权限，并可能消耗额度。默认模型不可用、已有旧版插件、需要离线安装源码包，见[使用指南](docs/usage.md)。**无需安装 OMP 的提示词扩展**；OMP CLI 仍负责模型请求。
+插件开源免费，实际优化需要你自己的模型访问权限，并可能消耗额度。默认模型不可用、已有旧版插件、需要从本地源码安装，见[使用指南](docs/usage.md)。**无需安装 OMP 的提示词扩展**；OMP CLI 仍负责模型请求。
 
 ## 选择合适的入口
 
@@ -65,4 +66,6 @@
 
 插件入口是 [plugin.toml](plugin.toml)，策略位于 [prompt-optimizer.json](prompt-optimizer.json)，本地检查模块位于 [runtime/](runtime/)。[贡献指南](CONTRIBUTING.md)说明了数据流、测试与提交要求。
 
-本仓库为私有项目，未授予开源许可。获得仓库访问权限不代表获得公开发布、再分发或再许可的授权。请在对外分享前取得权利人许可。
+本项目的代码与配套文档采用 [MIT 许可证](LICENSE)，版权归相应权利人所有。允许使用、修改、商用和再分发，包括集成到闭源产品中。分发软件副本或实质性部分时，须保留版权声明和许可声明。软件按原样提供，不附带担保。
+
+Tern、Bun、OMP 及所用模型服务各自的许可和服务条款不因本项目开源而改变。
