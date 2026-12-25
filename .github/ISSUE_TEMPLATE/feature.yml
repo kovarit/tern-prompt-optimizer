@@ -1,0 +1,23 @@
+name: 功能建议
+description: 提出使用场景、当前限制和可验证的改进目标
+title: '[建议] '
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 想解决什么问题？
+      description: 请用虚构例子说明当前操作和不方便之处，不要附真实工作对话。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 怎样算满足需求？
+      description: 列举一次理想操作及其可观察结果，包括不应改变的行为。
+    validations:
+      required: true
+  - type: textarea
+    id: boundary
+    attributes:
+      label: 数据范围与替代方案
+      description: 是否需要更多历史、额外模型调用、剪贴板或写入权限？有无更少授权的替代办法？

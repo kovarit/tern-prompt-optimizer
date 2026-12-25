@@ -1,7 +1,7 @@
 local history = {}
 
 -- Do not inspect other panes, terminal cells, tool metadata or a streaming reply.
--- Redaction and budgeting run locally in the same core used by the OMP extension.
+-- The bundled runtime/core.ts handles redaction and character budgets locally.
 function history.read(cx, target, route, resets)
     if not target or route.messages == 0 then return end
     local draft = target.text:lower():gsub('^%s+', '')

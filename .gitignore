@@ -1,0 +1,25 @@
+# Environment and local account data
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+/.omp/
+
+# Tern installation metadata and generated editor types
+/.tern-origin.json
+/tern.d.luau
+
+# Local development, coverage and test captures
+node_modules/
+/coverage/
+/shots/
+/test-results/
+*.log
+*.tmp
+*.bak
+*.swp
+.DS_Store
+Thumbs.db

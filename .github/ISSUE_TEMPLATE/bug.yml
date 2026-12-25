@@ -1,0 +1,46 @@
+name: 问题反馈
+description: 优化结果、插件安装、授权提示或回填行为不符合预期
+title: '[问题] '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        只使用虚构输入。不要粘贴令牌、完整聊天、账户配置、内部路径或未经处理的截图。
+        如怀疑数据泄露、越权或凭据暴露，请按 [安全报告流程](https://github.com/kovarit/tern-prompt-optimizer/blob/main/SECURITY.md) 私下联系维护者。
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 插件版本或提交、Windows、Tern、Bun、OMP 版本及客户端启动方式。缺失项可写未知。
+    validations:
+      required: true
+  - type: dropdown
+    id: entry
+    attributes:
+      label: 发生问题的入口
+      options:
+        - 安装或加载
+        - 智能优化
+        - 润色
+        - 工程
+        - 深度
+        - 仅草稿
+        - 选区 / 输入
+        - 恢复原文
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最小复现步骤
+      description: 用虚构材料写明草稿、必要上下文、操作顺序和显示的历史条数。
+    validations:
+      required: true
+  - type: textarea
+    id: difference
+    attributes:
+      label: 预期结果与实际结果
+      description: 哪个决定或约束发生了变化？有没有弹出确认框？原草稿是否保留？
+    validations:
+      required: true

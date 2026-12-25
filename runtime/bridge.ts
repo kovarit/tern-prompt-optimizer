@@ -1,4 +1,4 @@
-// Local Tern adapter. Read only stdin and the fixed user policy. Never log drafts or tool output.
+// Local Tern adapter. Read stdin and the bundled policy. Reserve stdout for the JSON response.
 import { authorization, inspect, instructions, modes, problem, requestData, selectHistory, status, type Context, type Mode, type Row } from './core.ts';
 
 type Input = { mode: Mode; draft: string } & (
