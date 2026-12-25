@@ -1,0 +1,7 @@
+schema = 1
+id = "prompt-optimizer"
+name = "提示词优化"
+version = "2.2.0"
+description = "Bun 本地检查；通过 OMP 调用配置的模型优化草稿，仅回填或复制。"
+icon = "sparkle"
+window = "window.luau"
