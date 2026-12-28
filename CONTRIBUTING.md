@@ -9,15 +9,17 @@
 | 要处理的问题 | 入口 |
 | --- | --- |
 | 插件标识、版本、窗口入口 | [plugin.toml](plugin.toml) |
-| 底栏、请求状态、超时、授权、候选确认和撤销 | [window.luau](window.luau) |
+| 底栏、请求状态、超时、直接回填和撤回 | [window.luau](window.luau) |
+| 卡片分组与局部样式 | [card.luau](card.luau)、[card.css](card.css) |
+| 设置交互、配置与精确模型匹配 | [settings.luau](settings.luau)、[preferences.luau](preferences.luau) |
 | 编辑器识别、写入前比对、UTF-16 编辑范围 | [draft.luau](draft.luau) |
 | 当前窗格历史读取、角色过滤、本地传输大小限制 | [history.luau](history.luau) |
 | 进程参数、标准输入、OMP 完整结束事件 | [engine.luau](engine.luau) |
 | 模式和默认模型、历史预算、提示词与关键词规则 | [prompt-optimizer.json](prompt-optimizer.json) |
-| `prepare` / `inspect` 的本地 JSON 接口 | [runtime/bridge.ts](runtime/bridge.ts) |
-| 历史筛选、脱敏、授权选择、输出检查 | [runtime/core.ts](runtime/core.ts) |
+| 优化请求的本地 JSON 接口 | [runtime/bridge.ts](runtime/bridge.ts) |
+| 换题识别、历史预算与指令组合 | [runtime/core.ts](runtime/core.ts) |
 
-`prepare` 只产生待发送的数据与授权选项，不调用模型。窗口处理授权后由 `engine.luau` 启动 OMP，`inspect` 对照**实际发送的上下文**检查候选。编辑前再次核对目标，不能把回填失败降级为向终端模拟输入。
+本地桥接只产生待发送的数据，不调用模型。窗口核对模型后由 `engine.luau` 启动 OMP。返回正文后在窗口内清理外层格式，编辑前再次核对目标，不能把回填失败降级为向终端模拟输入。
 
 ## 本地开发
 
@@ -25,7 +27,7 @@
 2. 安装 Bun。核心测试不需要 npm 依赖、模型账户、Tern 或网络。在仓库根目录运行：
 
    ```powershell
-   bun test ./runtime/core.test.ts
+   bun test ./runtime/core.test.ts ./runtime/bridge.test.ts
    ```
 
 3. 如需测试窗口，使用隔离的 Windows 测试环境和虚构会话。`tern plugin install .` 安装的是副本；`tern plugin link .` 从源码加载，编辑文件可能触发重载。两者不要同时指向同一个插件 ID。已有安装请先备份，不要直接覆盖工作环境。
@@ -37,8 +39,8 @@
 | --- | --- |
 | 文档和协作配置 | 检查相对链接、命令与实际入口；检查 GitHub 表单和工作流 YAML。 |
 | 核心规则或本地桥接 | 运行固定反例，针对变更补充可观察的输入、允许和拒绝路径。不要使用真实凭据。 |
-| 模式、模型和提示词 | 核对指令、历史预算和授权提示的一致性。若有模型使用授权，可额外运行下方对照。 |
-| 窗口或编辑器 | 在真实 Tern 中检查默认入口、卡片、取消、切窗或改稿时不覆盖、风险默认保留、恢复原文。选区模式不得修改编辑器。 |
+| 模式、模型和提示词 | 核对指令、历史预算和实际外发范围的一致性。若有模型使用授权，可额外运行下方对照。 |
+| 窗口或编辑器 | 在真实 Tern 中检查直接回填无候选框、底栏单步撤回、取消、切窗或改稿时不覆盖、空结果保留原稿。选区模式不得修改编辑器。 |
 | 安装布局 | 从源码目录安装到全新环境，确认 `plugin list` 无问题，且不需要旧版 `.omp` 策略或扩展。 |
 
 [离线 CI](https://github.com/kovarit/tern-prompt-optimizer/actions/workflows/ci.yml) 在 Linux 上运行核心测试、插件清单与本地桥接检查，不会登录模型、调用 `compare.ts` 或验证 Windows 界面。通过 CI 不能代替窗口实测。
@@ -47,7 +49,7 @@
 
 仅在确认可消耗模型额度时执行 `bun runtime/compare.ts`。脚本从 `PATH` 启动 `omp`，分别对四种模式发出请求。它用内置的虚构对话，不读取当前工作历史。若 Tern 优先使用托管版 OMP，先确认两套 CLI 的账户和模型一致。
 
-比较时重点记录：是否保留最新决定和否定条件、是否引入助手未获采纳的建议、是否过度扩写，以及实际是否需要二次确认。模型措辞会波动，不要把单次输出当作所有场景的质量证明。
+比较时重点记录：是否保留最新决定和否定条件、是否引入助手未获采纳的建议、是否过度扩写，以及结果是否需要手动纠正。模型措辞会波动，不要把单次输出当作所有场景的质量证明。
 
 ## 提交与评审
 

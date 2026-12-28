@@ -1,0 +1,39 @@
+.wgc[data-widget="prompt-optimizer/rewrite"] .wgc-plugin-row[data-id="default"] {
+  color: var(--accent);
+  font-weight: 650;
+}
+.wgc[data-widget="prompt-optimizer/rewrite"] .wgc-plugin-row[data-id="model"] {
+  font-weight: 600;
+}
+.wgc[data-widget="prompt-optimizer/rewrite"] .wgc-plugin-act {
+  background: var(--fill-2);
+  border: 1px solid var(--l2);
+  border-radius: 6px;
+  padding: 4px 8px;
+  color: var(--t1);
+  cursor: pointer;
+}
+.wgc[data-widget="prompt-optimizer/rewrite"] .wgc-plugin-tabs {
+  gap: 4px;
+  border: none;
+  background: transparent;
+}
+.wgc[data-widget="prompt-optimizer/rewrite"] .wgc-plugin-tabs button {
+  border: 1px solid var(--accent-border);
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--accent);
+  background: var(--accent-tint);
+  font-weight: 600;
+}
+.wgc[data-widget="prompt-optimizer/rewrite"] [data-id="manage"] {
+  border-top: 1px solid var(--l2);
+  padding-top: 7px;
+}
+.wgc[data-widget="prompt-optimizer/rewrite"] [data-id="tools"] {
+  padding: 5px 0;
+}
+.wgc[data-widget="prompt-optimizer/rewrite"] .wgc-plugin-row button:hover {
+  background: var(--accent-fill);
+  color: white;
+}

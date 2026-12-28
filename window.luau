@@ -1,7 +1,37 @@
 local engine = require('./engine')
 local draft = require('./draft')
 local history = require('./history')
-local running, echo, undo
+local prefs = require('./preferences')
+local settings = require('./settings')
+local card = require('./card')
+local config = prefs.read()
+local running, echo, undo, pending, watch
+
+local function clearUndo()
+    if watch then watch:cancel(); watch = nil end
+    undo = nil
+    tern.chrome.refresh()
+end
+
+-- Tern has no composer-change event. Observe only while this draft is visible;
+-- the command itself always rechecks the live editor before writing.
+local function watchUndo(cx)
+    watch = nil
+    if not undo or cx.session:focused() ~= undo.target.pane then return end
+    if not draft.matches(cx, undo.target, undo.result) then return clearUndo() end
+    watch = tern.timer(1000, watchUndo)
+end
+
+local function update(value)
+    config = value
+    tern.chrome.refresh()
+end
+
+local function currentModel(cx)
+    local pane = cx.session:focused()
+    local target = pane and draft.read(cx, pane)
+    return target and target.model
+end
 
 local function warn(cx, text)
     cx:toast('warning', text)
@@ -23,7 +53,7 @@ local function cancel()
     if not job then return end
     running = nil
     job.timer:cancel()
-    job.child:kill()
+    if job.child then job.child:kill() end
     tern.chrome.refresh()
 end
 
@@ -32,6 +62,7 @@ local function apply(cx, target, before, after, restoring)
     if running or echo or not draft.replace(cx, target, before, after) then
         return warn(cx, '焦点或草稿已变化，未覆盖输入框')
     end
+    clearUndo()
     local count = 0
     local function observe(fresh)
         count += 1
@@ -43,13 +74,15 @@ local function apply(cx, target, before, after, restoring)
         end
         echo = nil
         if same and live.text == after then
-            undo = if restoring then nil else {target = target, original = before, result = after}
+            if not restoring then
+                undo = {target = target, result = after}
+                watch = tern.timer(1000, watchUndo)
+            end
             if fresh.session:focused() == target.pane then
-                fresh:toast('success', if restoring then '已恢复原文' else '已回填，未发送 · 悬停组件可恢复原文')
+                fresh:toast('success', if restoring then '已恢复原文' else '已回填，未发送')
             end
         elseif fresh.session:focused() == target.pane then
             warn(fresh, '未确认编辑结果或草稿有变化，未重试')
-            if same and live.text == before and not restoring then preview(fresh, target.pane, after) end
         end
         tern.chrome.refresh()
     end
@@ -58,28 +91,32 @@ local function apply(cx, target, before, after, restoring)
 end
 
 local function valid(cx, req)
-    return cx and not running and not echo and cx.session:focused() == req.pane
-        and (not req.target or draft.matches(cx, req.target, req.text))
+    if pending ~= req.token or not cx or running or echo or cx.session:focused() ~= req.pane then return false end
+    local latest = prefs.read()
+    if not latest or latest.revision ~= req.config.revision then
+        pending = nil
+        update(latest)
+        warn(cx, '设置已变化，请重新优化')
+        return false
+    end
+    if req.target then return draft.matches(cx, req.target, req.text) end
+    return not req.follow or currentModel(cx) == req.follow
 end
 
-local function offer(cx, req, result)
-    local function accept(fresh)
-        if not valid(fresh, req) then return end
-        if not req.target then return preview(fresh, req.pane, result.text) end
-        apply(fresh, req.target, req.text, result.text, false)
+local function offer(cx, req, answer)
+    local text = answer:match('^%s*(.-)%s*$')
+    -- Only unwrap an extra outer Markdown fence, never the user's own code block.
+    if not req.text:match('^%s*```') then
+        local tag, body = text:match('^```(%a*)[ \t]*\r?\n(.-)\r?\n```$')
+        if body and not body:find('```', 1, true) and
+            (tag == '' or tag == 'text' or tag == 'md' or tag == 'markdown' or tag == 'prompt') then
+            text = body:match('^%s*(.-)%s*$')
+        end
     end
-    if req.target and result.text == req.text then return cx:toast('info', '草稿已清晰，未修改') end
-    if not result.reason then return accept(cx) end
-    -- Tern prompts are single-line. The comparison is not used as replacement text.
-    local diff = ('原文：' .. req.text .. '\n候选：' .. result.text):gsub('\r?\n', ' ↵ ')
-    cx:prompt({placeholder = result.reason .. ' · Enter 核对，Esc 放弃', value = diff, action = '核对后选择'})
-        :next(function(value, _, fresh)
-            if value ~= diff or not valid(fresh, req) then return end
-            fresh:pick({placeholder = result.reason, items = {{label = '保留原稿'}, {label = '使用候选稿', accept = true}}})
-                :next(function(choice, _, current)
-                    if choice and choice.accept then accept(current) end
-                end)
-        end)
+    if text == '' then return warn(cx, '模型未返回正文，已保留原稿') end
+    if not req.target then return preview(cx, req.pane, text) end
+    if text == req.text then return cx:toast('info', '草稿已清晰，未修改') end
+    apply(cx, req.target, req.text, text, false)
 end
 
 local function launch(cx, req, run, input, label, nextStep)
@@ -94,7 +131,7 @@ local function launch(cx, req, run, input, label, nextStep)
         if failure then return warn(fresh, failure) end
         nextStep(fresh, result)
     end)
-    if not ok then return warn(cx, '无法启动本地检查或 OMP，请核对安装路径') end
+    if not ok then return warn(cx, '无法启动 Bun 或 OMP，请核对安装路径') end
     job.child = child
     job.timer = tern.timer(if req.mode == 'deep' or req.mode == 'engineering' then 90000 else 45000, function(fresh)
         if running == job then cancel(); warn(fresh, '优化超时，已保留原稿') end
@@ -103,91 +140,122 @@ local function launch(cx, req, run, input, label, nextStep)
     tern.chrome.refresh()
 end
 
-local function authorize(cx, req, plan)
-    local function send(fresh, withHistory)
-        if not valid(fresh, req) then return end
-        if not withHistory then plan.data = {draft = req.text}; plan.status = '仅草稿' end
-        fresh:toast('info', plan.provider .. ' · ' .. plan.status)
-        launch(fresh, req, engine.request, plan, plan.status, function(current, answer)
-            local input = {op = 'inspect', mode = req.mode, draft = req.text, context = plan.data, answer = answer}
-            launch(current, req, engine.check, input, '核对结果', function(done, result) offer(done, req, result) end)
-        end)
-    end
-    if not plan.consent then return send(cx, true) end
-    local items = {}
-    for index, label in ipairs(plan.consent.choices) do table.insert(items, {label = label, index = index}) end
-    cx:pick({placeholder = plan.consent.title, items = items}):next(function(choice, _, fresh)
-        if choice and choice.index > 1 then send(fresh, choice.index == 3) end
-    end)
-end
-
-local function withText(cx, pane, target, text, mode)
+local function withText(cx, pane, target, text, mode, snapshot)
     if not text or not text:find('%S') or cx.session:focused() ~= pane then return end
     if #text > 96000 or (utf8.len(text) or math.huge) > 24000 then return warn(cx, '草稿超过 24,000 字符') end
-    local solo = mode == 'solo'
-    if solo then mode = 'auto' end
-    local req = {pane = pane, target = target, text = text, mode = mode}
-    local rows, incomplete
-    if not solo then rows, incomplete = history.read(cx, target, engine.modes[mode], engine.resets) end
-    local source = target and target.model and target.model:match('^([%w_%-]+)/')
-    local input = {op = 'prepare', mode = mode, draft = text, source = source, rows = rows, incomplete = incomplete}
-    launch(cx, req, engine.check, input, '本地检查', function(fresh, plan) authorize(fresh, req, plan) end)
+    local withoutHistory = not target or mode == 'solo' or mode == 'light' or not snapshot.history
+    if mode == 'solo' then mode = 'auto' end
+    local choice = prefs.route(snapshot, mode, withoutHistory)
+    local model = target and target.model
+    if not target and choice.model == 'follow' then model = currentModel(cx) end
+    local req = {pane=pane, target=target, text=text, mode=mode, config=snapshot,
+        follow=if choice.model == 'follow' then model else nil}
+    req.token = {}
+    pending = req.token
+    launch(cx, req, engine.catalog, nil, '核对模型', function(fresh, data)
+        local catalog = prefs.catalog(data)
+        if not catalog then return warn(fresh, 'OMP 未列出可用模型，请检查账户和插件设置') end
+        local route, failure = prefs.resolve(choice, model, catalog)
+        if not route then return warn(fresh, failure) end
+        local rows, incomplete = history.read(fresh, target, route, engine.resets)
+        local input = {mode=mode, draft=text,
+            route=route, withoutHistory=withoutHistory, rows=rows, incomplete=incomplete}
+        launch(fresh, req, engine.prepare, input, '整理上下文', function(nextCx, plan)
+            if plan.model ~= route.model or plan.provider ~= route.provider or plan.effort ~= route.effort then
+                return warn(nextCx, '请求模型与所选模型不一致，已停止')
+            end
+            launch(nextCx, req, engine.request, plan, plan.status, function(current, answer)
+                offer(current, req, answer)
+            end)
+        end)
+    end)
 end
 
 local function optimize(cx, mode, manual)
     if echo then return warn(cx, '正在确认编辑结果') end
     if running then cancel(); return cx:toast('info', '已取消优化') end
+    pending = nil
+    settings.close()
+    local snapshot, failure = prefs.read()
+    if not snapshot or not config or snapshot.revision ~= config.revision then update(snapshot) end
+    if not snapshot then return warn(cx, failure) end
+    mode = mode or snapshot.default
     local pane = cx.session:focused()
     if not pane then return warn(cx, '请先选择一个窗格') end
     if not manual then
         local target, reason = draft.read(cx, pane)
         if reason then return warn(cx, reason) end
-        if target and target.text:find('%S') then return withText(cx, pane, target, target.text, mode) end
+        if target and target.text:find('%S') then return withText(cx, pane, target, target.text, mode, snapshot) end
     end
     local selection = cx.session:selection(pane, {max_chars = 24000})
     if selection and selection.chars_clipped then return warn(cx, '选区过长，请分段优化') end
     local selected = selection and selection.text
-    if selected and selected:find('%S') then return withText(cx, pane, nil, selected, mode) end
+    if selected and selected:find('%S') then return withText(cx, pane, nil, selected, mode, snapshot) end
     cx:prompt({icon = 'sparkle', placeholder = '输入要优化的文字 · 结果仅预览和复制', action = '优化'})
         :next(function(value, _, fresh)
-            if fresh then withText(fresh, pane, nil, value, mode) end
+            if fresh then withText(fresh, pane, nil, value, mode, snapshot) end
         end)
 end
 
 local function restore(cx)
     if not undo then return warn(cx, '没有可恢复的原文') end
-    apply(cx, undo.target, undo.result, undo.original, true)
+    if running or echo then return warn(cx, '请先完成或取消当前优化') end
+    if cx.session:focused() ~= undo.target.pane then return warn(cx, '请回到原输入框') end
+    if not draft.matches(cx, undo.target, undo.result) then
+        clearUndo()
+        return warn(cx, '草稿已变化，未覆盖输入框')
+    end
+    pending = nil
+    apply(cx, undo.target, undo.result, undo.target.text, true)
 end
 
-tern.command({id = 'rewrite', title = '优化提示词 / 取消优化', icon = 'sparkle', run = function(cx) optimize(cx, 'auto') end})
+local function configure(cx)
+    if running or echo then return warn(cx, '请等待优化完成或先取消') end
+    pending = nil
+    settings.open(cx, currentModel, update)
+end
+
+local function help(cx)
+    cx:open(tern.plugin.dir .. '/docs/usage.md', 'beside')
+end
+
+tern.command({id = 'rewrite', title = '优化提示词 / 取消优化', icon = 'sparkle', run = function(cx) optimize(cx) end})
 tern.command({id = 'copy', title = '优化选区或手动输入（仅复制）', icon = 'copy', run = function(cx) optimize(cx, 'auto', true) end})
-tern.command({id = 'undo', title = '恢复优化前的提示词', run = restore})
+tern.command({id = 'undo', title = '撤回优化 · 恢复原文', icon = 'undo', run = restore})
+tern.command({id = 'settings', title = '提示词优化 · 插件设置', run = configure})
+tern.command({id = 'help', title = '提示词优化 · 使用说明', run = help})
 tern.chrome.widget('rewrite', {
-    name = '优化提示词', icon = 'sparkle', description = '智能优化，悬停选择模式。只回填或复制，不发送。',
+    name = '优化提示词', icon = 'sparkle', description = '单击按默认模式优化，悬停执行一次或打开设置。',
     render = function(pane)
-        local actions = {{id = 'solo', label = '仅草稿'}, {id = 'manual', label = '选区 / 输入'}}
-        if undo and pane and undo.target.pane == pane.pane then table.insert(actions, {id = 'undo', label = '恢复原文'}) end
-        return {
-            text = if echo then '确认回填中' elseif running then running.label .. ' · 取消' else '优化提示词',
-            tone = 'accent', command = 'plugin.prompt-optimizer.rewrite',
-            card = if running or echo then {{text = if echo then '等待编辑器回显' else '单击取消 · 保留原稿'}} else {
-                {text = '智能优化 · 默认结合当前对话', heading = true},
-                {id = 'mode', text = '本次', actions = {{id = 'light', label = '润色'}, {id = 'engineering', label = '工程'}, {id = 'deep', label = '深度'}}},
-                {text = '智能最多 8 条 · 工程 12 条 · 深度 20 条'},
-                {text = '润色、仅草稿、选区 / 输入不附历史'},
-                {id = 'tools', text = '草稿', actions = actions},
-            },
-        }
+        local status = if echo then '确认回填中' elseif running then running.label .. ' · 取消' else nil
+        return card(config, undo and pane and undo.target.pane == pane.pane, status)
     end,
 })
+tern.chrome.widget('undo', {
+    name = '撤回优化', icon = 'undo', description = '仅在原输入框仍是本次优化结果时显示。',
+    render = function(pane)
+        if not undo or running or echo or not pane or pane.pane ~= undo.target.pane then return nil end
+        return {text = '撤回优化', command = 'plugin.prompt-optimizer.undo', title = '恢复本次优化前的草稿'}
+    end,
+})
+tern.on('focus', function(ev, cx)
+    if undo and not watch and ev.pane == undo.target.pane then watchUndo(cx) end
+end)
+tern.on('pane_closed', function(ev)
+    if undo and ev.pane == undo.target.pane then clearUndo() end
+end)
 tern.on('widget_action', function(ev, cx)
     if ev.widget ~= 'rewrite' then return false end
-    if ev.act == 'undo' then restore(cx)
+    if ev.act == 'settings' then configure(cx)
+    elseif ev.act == 'help' then help(cx)
+    elseif ev.act == 'undo' then restore(cx)
     elseif ev.act == 'manual' then optimize(cx, 'auto', true)
-    elseif ev.act == 'solo' or ev.row == 'mode' then optimize(cx, ev.act) end
+    elseif ev.act == 'solo' or (ev.row == 'mode' and engine.modes[ev.act]) then optimize(cx, ev.act) end
     return true
 end)
 tern.on('unload', function()
+    settings.close()
     cancel()
     if echo then echo:cancel() end
+    if watch then watch:cancel() end
 end)

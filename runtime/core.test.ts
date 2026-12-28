@@ -1,41 +1,39 @@
 import { test, expect } from 'bun:test';
-import { authorization, inspect, modes, problem, requestData, selectHistory, status, type Row } from './core.ts';
+import { modes, problem, requestData, selectHistory, status, type Row } from './core.ts';
 const user = (text:string):Row => ({role:'user', text});
 const assistant = (text:string):Row => ({role:'assistant', text});
 const definition = assistant('方案甲为轮询，乙为环形缓冲区。');
 const topic = '那就按确定的方案继续评审吧';
 
-test('跨来源每次确认；空历史、仅草稿也是外发', () => {
-  for (const source of [undefined, 'local']) {
-    const consent = authorization(source, 'openai-codex', {});
-    expect(consent?.choices).toEqual(['取消','仅发送本次草稿']);
-    expect(consent?.title).toContain('openai-codex');
-    expect(authorization(source, 'openai-codex', {history:[definition]})?.choices[2]).toContain('1 条');
-  }
-  const mixed = selectHistory([{...definition, provider:'other'}],modes.auto,topic);
-  expect(authorization('openai-codex','openai-codex',mixed)?.title).toContain('混合来源');
-  expect(authorization('openai-codex','openai-codex',{})).toBeUndefined();
+test('历史仅传递对话正文和角色，不外带来源和工具元数据', () => {
+  const rows = [{...definition,provider:'other',tools:[{text:'本地日志'}]},user('采用乙方案')];
+  const context = selectHistory(rows,modes.auto,topic);
+  expect(requestData(topic,context).history).toEqual([definition,user('采用乙方案')]);
   expect(JSON.parse(JSON.stringify(requestData(topic,{})))).toEqual({draft:topic});
 });
 
-test('草稿阻断秘密；普通技术讨论不误拦', () => {
-  for (const value of ['token=EXAMPLE', 'api_key: sample', 'Password = sample', 'Authorization: Bearer SAMPLE', '密码：样例', '密钥=示例', 'https://user:example@localhost', '-----BEGIN PRIVATE KEY-----']) expect(problem(value)).toBeTruthy();
-  expect(problem('请分析 token 计数和 task-switch 延迟')).toBeUndefined();
+test('技术草稿中的赋值、日志和编号不被误判，保留纯文本长度边界', () => {
+  for (const text of ['token=0 时为何不接收？', '请对比 token=1 和 token=0', '日志 #42: Authorization: Bearer EXAMPLE_ONLY', 'password = sample']) {
+    expect(problem(text)).toBeUndefined();
+  }
   expect(problem('𠀀'.repeat(24000))).toBeUndefined();
   expect(problem('字'.repeat(24001))).toBeTruthy();
+  expect(problem('  ')).toBeTruthy();
+  expect(problem('a\0b')).toBeTruthy();
 });
 
-test('脱敏不丢否决；无法安全分离时不退回更早的建议', () => {
-  const ctx = selectHistory([definition,user('否决甲，确认乙，先不改代码；token=TEST_VALUE；保持接口')],modes.auto,topic);
-  const payload = JSON.stringify(requestData(topic,ctx));
-  expect(payload).not.toContain('TEST_VALUE');
-  expect(payload).toContain('否决甲，确认乙，先不改代码');
-  expect(payload).toContain('保持接口');
-  expect(ctx.historyIncomplete).toBe(true);
-  const gap = selectHistory([definition,user('Authorization: Bearer SAMPLE'),user('保持只读')],modes.auto,topic);
-  expect(gap.history).toEqual([user('保持只读')]);
-  expect(status(gap)).toContain('省略');
-  expect(inspect(topic,'按甲方案修改代码','auto',gap).reason).toBeTruthy();
+test('历史赋值与认证头保留原文，不截断更早的方案或触发缺口提示', () => {
+  const rows = [definition, user('否决甲，选乙；token=0'), assistant('Authorization: Bearer EXAMPLE_ONLY'), user('日志 #42: token=1')];
+  const ctx = selectHistory(rows,modes.auto,topic);
+  expect(requestData(topic,ctx).history).toEqual(rows);
+  expect(ctx.historyIncomplete).toBe(false);
+  expect(status(ctx)).toBe('历史 4 条');
+});
+
+test('剔除非对话内容时保留此前有效的用户决定', () => {
+  const ctx = selectHistory([definition,user('确认乙'),assistant('<tool_result>EXAMPLE</tool_result>'),user('只评审')],modes.auto,topic);
+  expect(ctx.history).toEqual([definition,user('确认乙'),user('只评审')]);
+  expect(status(ctx)).toContain('部分省略');
 });
 
 test('换题、润色和空历史仅使用草稿', () => {
@@ -60,15 +58,12 @@ for (const route of [modes.auto,modes.engineering,modes.deep]) {
   });
 }
 
-test('权限升级、否决反转、单位和阈值变化不自动回填', () => {
-  for (const [before,after] of [
-    ['只评审 `uart.c` 第 42 行，不改代码','修改 `uart.c` 第 42 行并提交'],['只评审，不改代码','评审并改代码'],
-    ['不要运行测试','运行测试'],['否决甲方案','采用甲方案'],['耗时 150 ms','耗时 150 s'],['耗时 150 ms','耗时 160 ms'],
-    ['限制 < 10 ms','限制 > 10 ms'],['看看方案','直接部署'],['review only','edit code and commit'],
-  ]) expect(inspect(before,after,'auto',{}).reason).toBeTruthy();
-  expect(inspect('只看不改，150 ms','只分析，不修改代码，150 ms','auto',{}).reason).toBeUndefined();
-  expect(inspect('I2C 是什么？一句话回答。','I2C 是什么？一句话回答。','auto',{}).reason).toBeUndefined();
-  expect(inspect('看看','请完成下列事项。'.repeat(8),'light',{}).reason).toBeTruthy();
-  expect(()=>inspect('检查 `uart.c`','检查代码','auto',{})).toThrow();
-  expect(()=>inspect('请检查','密码=样例','auto',{})).toThrow();
+test('独立问题与显式换题不外带旧对话，指代与被截断的窗口保持区别', () => {
+  const rows = [definition,user('否决甲，确认乙')];
+  for (const q of ['CRC 是什么？一句话。', '谢谢。换个话题：如何导出日志？']) {
+    expect(selectHistory(rows,modes.auto,q).history).toBeUndefined();
+  }
+  const ctx = selectHistory(rows,{...modes.auto,messages:1},'这个方案是什么？');
+  expect(ctx.history).toEqual([rows[1]]);
+  expect(ctx.historyIncomplete).toBe(true);
 });

@@ -1,23 +1,23 @@
 // Local Tern adapter. Read stdin and the bundled policy. Reserve stdout for the JSON response.
-import { authorization, inspect, instructions, modes, problem, requestData, selectHistory, status, type Context, type Mode, type Row } from './core.ts';
+import { instructions, modes, problem, requestData, selectHistory, status, type Mode, type Row } from './core.ts';
 
-type Input = { mode: Mode; draft: string } & (
-  | { op: 'prepare'; source?: string; rows?: Row[]; incomplete?: boolean }
-  | { op: 'inspect'; context: Context; answer: string }
-);
+type Input = {
+  mode: Mode; draft: string; rows?: Row[]; incomplete?: boolean; withoutHistory?: boolean;
+  route?: { model: string; effort: string; messages: number; chars: number };
+};
 
 function run(input: Input) {
   const { draft, mode } = input;
-  if (input.op === 'inspect') return inspect(draft, input.answer, mode, input.context);
   const issue = problem(draft);
   if (issue) return { error: issue };
-  const route = modes[mode];
+  const route = input.route ?? modes[mode];
   const provider = route.model.split('/')[0];
-  const context = selectHistory(input.rows ?? [], route, draft);
-  if (input.incomplete) context.historyIncomplete = true;
+  const noHistory = mode === 'light' || input.withoutHistory || route.messages === 0;
+  const context = noHistory ? {} : selectHistory(input.rows ?? [], route, draft);
+  if (!noHistory && input.incomplete) context.historyIncomplete = true;
   return {
     model: route.model, effort: route.effort, provider, prompt: instructions(mode),
-    consent: authorization(input.source, provider, context), status: status(context),
+    status: status(context),
     data: requestData(draft, context),
   };
 }
@@ -26,5 +26,5 @@ try {
   const input: Input = JSON.parse(await Bun.stdin.text());
   console.log(JSON.stringify(run(input)));
 } catch {
-  console.log(JSON.stringify({ error: '本地检查未通过，原始代码或格式可能有变化' }));
+  console.log(JSON.stringify({ error: '无法准备优化请求，请检查输入格式与策略' }));
 }

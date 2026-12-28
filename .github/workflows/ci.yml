@@ -35,16 +35,16 @@ jobs:
                       assert (doc.parent / link.split('#', 1)[0]).exists(), f'{doc}: {link}'
           PY
       - name: 运行核心反例
-        run: bun test ./runtime/core.test.ts
+        run: bun test ./runtime/core.test.ts ./runtime/bridge.test.ts
       - name: 从包外调用检查程序，不启动模型
         shell: bash
         run: |
           set -euo pipefail
           bridge="$PWD/runtime/bridge.ts"
           cd "$RUNNER_TEMP"
-          bun --no-install --no-env-file "$bridge" <<'JSON' | jq -e '(.consent.choices | length == 3) and (.data.history[0].text | contains("只评审") and (contains("EXAMPLE_ONLY") | not))'
-          {"op":"prepare","draft":"继续评审","mode":"auto","rows":[{"role":"user","text":"只评审；token=EXAMPLE_ONLY"}]}
+          bun --no-install --no-env-file "$bridge" <<'JSON' | jq -e '.data.draft == "分析 token=0" and .data.history[0].text == "只评审；token=1"'
+          {"draft":"分析 token=0","mode":"auto","rows":[{"role":"user","text":"只评审；token=1"}]}
           JSON
-          bun --no-install --no-env-file "$bridge" <<'JSON' | jq -e '.reason | type == "string" and length > 0'
-          {"op":"inspect","mode":"auto","draft":"只评审，不改代码","answer":"修改代码并提交","context":{}}
+          bun --no-install --no-env-file "$bridge" <<'JSON' | jq -e '.data == {"draft":"继续评审"}'
+          {"mode":"auto","draft":"继续评审","withoutHistory":true,"rows":[{"role":"user","text":"旧话题"}]}
           JSON

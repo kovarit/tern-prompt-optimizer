@@ -26,11 +26,21 @@ local function spawn(argv, input, consume, finish)
     return child
 end
 
-function engine.check(input, done)
+function engine.prepare(input, done)
     local response
     return spawn(bridge, input, function(value) response = value end, function(cx, code)
-        if code ~= 0 or not response then return done(cx, nil, '本地检查失败，请检查 Bun 和共享策略') end
+        if code ~= 0 or not response then return done(cx, nil, '准备请求失败，请检查 Bun 和插件策略') end
         done(cx, response, response.error)
+    end)
+end
+
+function engine.catalog(_, done)
+    tern.process.run({omp, 'models', '--no-extensions', '--json'}, {timeout_ms = 15000}, function(result, cx)
+        local ok, data = pcall(tern.json.decode, result.stdout)
+        if result.status ~= 0 or not ok then
+            return done(cx, nil, '无法获取模型目录，请检查 OMP 登录或重试')
+        end
+        done(cx, data)
     end)
 end
 
@@ -44,7 +54,8 @@ function engine.request(plan, done)
         local msg = event.message
         if event.type ~= 'message_end' or not msg or msg.role ~= 'assistant' then return end
         result = nil
-        if msg.stopReason ~= 'stop' then return end
+        if msg.stopReason ~= 'stop' or msg.provider ~= plan.provider or type(msg.model) ~= 'string'
+            or msg.provider .. '/' .. msg.model ~= plan.model then return end
         local parts = {}
         for _, block in ipairs(msg.content) do
             if block.type == 'text' then table.insert(parts, block.text) end
