@@ -30,6 +30,8 @@
    bun test ./runtime/core.test.ts ./runtime/bridge.test.ts
    ```
 
+   改动编辑器读取、回填或撤回时，在插件根目录用 [Lune](https://github.com/lune-org/lune) 0.11.2 运行 `lune run runtime/editor.test.luau`。这组离线用例使用虚构编辑器和可控回执，不调用模型。Lune 仅用于开发测试，使用插件无需安装。
+
 3. 如需测试窗口，使用隔离的 Windows 测试环境和虚构会话。`tern plugin install .` 安装的是副本；`tern plugin link .` 从源码加载，编辑文件可能触发重载。两者不要同时指向同一个插件 ID。已有安装请先备份，不要直接覆盖工作环境。
 4. 窗口测试结束后，链接安装执行 `tern plugin unlink prompt-optimizer`。安装副本的更新、备份和卸载见[使用指南](docs/usage.md)。
 

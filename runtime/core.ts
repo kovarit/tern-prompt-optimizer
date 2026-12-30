@@ -6,14 +6,18 @@ export type Row = { role: 'user' | 'assistant'; text: string };
 export type Context = { history?: Row[]; historyIncomplete?: boolean };
 const policy = JSON.parse(readFileSync(new URL('../prompt-optimizer.json', import.meta.url), 'utf8')) as {
   modes: Record<Mode, Route>; base: string; context: string; enhance: string; review: string; output: string;
+  images: string; segments: string;
   rules: { reset: string[]; decision: string[] };
 };
 export const { modes } = policy;
 const { rules } = policy;
-export function instructions(mode: Mode) {
+export function instructions(mode: Mode, imageCount = 0, segmented = false) {
   const task = modes[mode].instruction;
-  return (mode === 'light' ? [policy.base, task, policy.output]
-    : [policy.base, policy.context, policy.enhance, task, policy.review, policy.output]).join('\n');
+  const parts = mode === 'light' ? [policy.base, task]
+    : [policy.base, policy.context, policy.enhance, task, policy.review];
+  if (imageCount) parts.push(policy.images);
+  parts.push(segmented ? policy.segments : policy.output);
+  return parts.join('\n');
 }
 
 const command = /^\s*[!$?\/]/;
@@ -94,6 +98,6 @@ export function selectHistory(rows: Row[], route: Pick<Route, 'messages' | 'char
 export function status(ctx: Context) {
   return (ctx.history?.length ? `历史 ${ctx.history.length} 条` : '仅草稿') + (ctx.historyIncomplete ? ' · 部分省略' : '');
 }
-export function requestData(draft: string, ctx: Context) {
-  return {draft, history: ctx.history, historyIncomplete: ctx.historyIncomplete || undefined};
+export function requestData(draft: string | string[], ctx: Context, imageCount = 0) {
+  return {draft, imageCount: imageCount || undefined, history: ctx.history, historyIncomplete: ctx.historyIncomplete || undefined};
 }

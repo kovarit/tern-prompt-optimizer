@@ -57,23 +57,41 @@ local function cancel()
     tern.chrome.refresh()
 end
 
--- Write once, observe the editor up to 1.6 s. Never replay an edit to obtain a receipt.
+-- Right to left, one acknowledged edit per changed text region. Never replay a lost receipt.
 local function apply(cx, target, before, after, restoring)
-    if running or echo or not draft.replace(cx, target, before, after) then
-        return warn(cx, '焦点或草稿已变化，未覆盖输入框')
+    -- A decoded JSON array has a protected metatable and cannot be cloned on undo.
+    local expected = table.move(before, 1, #before, 1, table.create(#before))
+    local index, count, changed = #after, 0, false
+    local function interrupted(fresh, reason)
+        if changed then
+            return warn(fresh, if restoring then '撤回中断，请检查原输入框中已恢复的部分'
+                else '回填中断，请检查原输入框中已回填的部分')
+        end
+        warn(fresh, reason)
     end
-    clearUndo()
-    local count = 0
+    local advance
     local function observe(fresh)
-        count += 1
+        echo = nil
         local live = draft.read(fresh, target.pane)
-        local same = live and live.sf == target.sf and live.id == target.id and live.model == target.model
-        if same and live.text == before and count < 16 then
+        count += 1
+        if count < 16 and draft.same(live, target, expected) then
             echo = tern.timer(100, observe)
             return
         end
-        echo = nil
-        if same and live.text == after then
+        expected[index] = after[index]
+        if draft.same(live, target, expected) then
+            changed = true
+            index -= 1
+            advance(fresh)
+        elseif changed or fresh.session:focused() == target.pane then
+            interrupted(fresh, if restoring then '未确认撤回结果，请检查原输入框' else '未确认回填结果，请检查原输入框')
+        end
+        tern.chrome.refresh()
+    end
+    advance = function(fresh)
+        while index > 0 and expected[index] == after[index] do index -= 1 end
+        if index == 0 then
+            if not changed then return fresh:toast('info', '草稿已清晰，未修改') end
             if not restoring then
                 undo = {target = target, result = after}
                 watch = tern.timer(1000, watchUndo)
@@ -81,12 +99,16 @@ local function apply(cx, target, before, after, restoring)
             if fresh.session:focused() == target.pane then
                 fresh:toast('success', if restoring then '已恢复原文' else '已回填，未发送')
             end
-        elseif fresh.session:focused() == target.pane then
-            warn(fresh, '未确认编辑结果或草稿有变化，未重试')
+            return
         end
-        tern.chrome.refresh()
+        if not draft.replace(fresh, target, expected, index, after[index]) then
+            return interrupted(fresh, '焦点或图文已变化，未覆盖输入框')
+        end
+        if not changed then clearUndo() end
+        count = 0
+        echo = tern.timer(100, observe)
     end
-    echo = tern.timer(100, observe)
+    advance(cx)
     tern.chrome.refresh()
 end
 
@@ -99,24 +121,29 @@ local function valid(cx, req)
         warn(cx, '设置已变化，请重新优化')
         return false
     end
-    if req.target then return draft.matches(cx, req.target, req.text) end
+    if req.target then return draft.matches(cx, req.target, req.target.parts) end
     return not req.follow or currentModel(cx) == req.follow
 end
 
 local function offer(cx, req, answer)
     local text = answer:match('^%s*(.-)%s*$')
-    -- Only unwrap an extra outer Markdown fence, never the user's own code block.
-    if not req.text:match('^%s*```') then
+    -- A segmented answer is a JSON envelope. Fences inside its strings belong to the user.
+    local segmented = req.target and not req.target.single
+    if segmented or not req.text:match('^%s*```') then
         local tag, body = text:match('^```(%a*)[ \t]*\r?\n(.-)\r?\n```$')
-        if body and not body:find('```', 1, true) and
-            (tag == '' or tag == 'text' or tag == 'md' or tag == 'markdown' or tag == 'prompt') then
-            text = body:match('^%s*(.-)%s*$')
+        if body then
+            local envelope = segmented and (tag == '' or tag:lower() == 'json')
+            local plain = tag == '' or tag == 'text' or tag == 'md' or tag == 'markdown' or tag == 'prompt'
+            if envelope or (plain and not body:find('```', 1, true)) then
+                text = body:match('^%s*(.-)%s*$')
+            end
         end
     end
     if text == '' then return warn(cx, '模型未返回正文，已保留原稿') end
     if not req.target then return preview(cx, req.pane, text) end
-    if text == req.text then return cx:toast('info', '草稿已清晰，未修改') end
-    apply(cx, req.target, req.text, text, false)
+    local result = draft.result(req.target, text)
+    if not result then return warn(cx, '改写结果与草稿结构不符，已保留原稿') end
+    apply(cx, req.target, req.target.parts, result, false)
 end
 
 local function launch(cx, req, run, input, label, nextStep)
@@ -158,7 +185,8 @@ local function withText(cx, pane, target, text, mode, snapshot)
         local route, failure = prefs.resolve(choice, model, catalog)
         if not route then return warn(fresh, failure) end
         local rows, incomplete = history.read(fresh, target, route, engine.resets)
-        local input = {mode=mode, draft=text,
+        local input = {mode=mode, draft=if target and not target.single then target.parts else text,
+            imageCount=if target then #target.images else 0,
             route=route, withoutHistory=withoutHistory, rows=rows, incomplete=incomplete}
         launch(fresh, req, engine.prepare, input, '整理上下文', function(nextCx, plan)
             if plan.model ~= route.model or plan.provider ~= route.provider or plan.effort ~= route.effort then
@@ -186,6 +214,7 @@ local function optimize(cx, mode, manual)
         local target, reason = draft.read(cx, pane)
         if reason then return warn(cx, reason) end
         if target and target.text:find('%S') then return withText(cx, pane, target, target.text, mode, snapshot) end
+        if target and #target.images > 0 then return cx:toast('info', '只有图片，没有可优化的文字') end
     end
     local selection = cx.session:selection(pane, {max_chars = 24000})
     if selection and selection.chars_clipped then return warn(cx, '选区过长，请分段优化') end
@@ -206,7 +235,7 @@ local function restore(cx)
         return warn(cx, '草稿已变化，未覆盖输入框')
     end
     pending = nil
-    apply(cx, undo.target, undo.result, undo.target.text, true)
+    apply(cx, undo.target, undo.result, undo.target.parts, true)
 end
 
 local function configure(cx)
